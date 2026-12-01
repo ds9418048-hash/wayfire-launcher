@@ -1,0 +1,23 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'ru.wayfire.app'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'ru.wayfire.app'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName '3.0.0'
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    // общий с ПК движок команды запуска (чистая Java, проверен тестом android/engine/test)
+    sourceSets.main.java.srcDirs += ['../engine/src']
+}
+
+// Интерфейс один в один: берём тот же launcher.html, что и на ПК
+tasks.register('syncLauncher', Copy) {
+    from '../../launcher.html'
+    into 'src/main/assets'
+}
+preBuild.dependsOn 'syncLauncher'

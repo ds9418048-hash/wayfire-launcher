@@ -1,6 +1,7 @@
 {
   "authMode": "offline",
   "clientId": "ВСТАВЬ_СВОЙ_CLIENT_ID",
-  "userAgent": "Wayfire/2.0.0 (https://wayfire.ds9418048.workers.dev/)",
+  "userAgent": "Wayfire/3.0.0 (https://wayfire.ds9418048.workers.dev/)",
+  "signalServer": "https://wayfire-signal.ds9418048.workers.dev",
   "curseforgeProxy": "https://wayfire-cf.ds9418048.workers.dev"
 }

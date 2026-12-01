@@ -13,7 +13,7 @@ const SORT = [2, 6, 3]; // популярность, загрузки, обно�
 function createCurseForge(o) {
   const f = o.fetch || globalThis.fetch;
   const base = String(o.proxy || '').replace(/\/+$/, '');
-  const ua = o.userAgent || 'Wayfire/2.0.0';
+  const ua = o.userAgent || 'Wayfire/3.0.0';
   const NOTE = 'CurseForge пока не подключён. Моды, текстурпаки и шейдеры доступны на Modrinth.';
 
   async function get(p, params) {

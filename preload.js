@@ -6,6 +6,8 @@ const inv = (ch, ...a) => ipcRenderer.invoke(ch, ...a);
 contextBridge.exposeInMainWorld('wayfire', {
   mode: ipcRenderer.sendSync('app:mode'),
   quit: () => ipcRenderer.send('app:quit'),
+  minimize: () => ipcRenderer.send('app:minimize'),
+  cfg: () => inv('app:config'),
   versions: { mc: () => inv('versions:mc'), loader: (l, mc) => inv('versions:loader', l, mc) },
   builds: { remove: id => inv('builds:delete', id) },
   launch: { prepare: b => inv('launch:prepare', b) },
@@ -22,6 +24,8 @@ contextBridge.exposeInMainWorld('wayfire', {
   net: {
     hostStart: () => inv('net:hostStart'),
     hostStop: () => inv('net:hostStop'),
+    serverStart: o => inv('net:serverStart', o),
+    worlds: id => inv('net:worlds', id),
     peerOpen: o => inv('net:peerOpen', o),
     peerClose: peer => inv('net:peerClose', peer),
     fromPeer: (peer, buf) => ipcRenderer.send('net:fromPeer', peer, buf),

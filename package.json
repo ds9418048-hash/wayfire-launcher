@@ -1,6 +1,6 @@
 {
   "name": "wayfire",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "description": "Wayfire: неофициальный лаунчер для Minecraft",
   "author": "MeltedLace96781",
   "main": "main.js",
@@ -29,7 +29,8 @@
       "config.json",
       "package.json",
       "build/icon.png",
-      "curseforge.js"
+      "curseforge.js",
+      "authstub.js"
     ],
     "win": {
       "target": "nsis",

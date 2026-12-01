@@ -115,7 +115,7 @@ class LanAnnouncer {
 }
 
 /** Подключает мост к IPC. requireLicense() бросает ошибку, если лицензия не подтверждена. */
-function registerNet({ ipcMain, send, requireLicense, Watcher = LanWatcher, Announcer = LanAnnouncer }) {
+function registerNet({ ipcMain, send, requireLicense, onStop = () => {}, Watcher = LanWatcher, Announcer = LanAnnouncer }) {
   const muxes = new Map();
   let watch = null, hostPort = 0, ann = null;
 
@@ -138,7 +138,7 @@ function registerNet({ ipcMain, send, requireLicense, Watcher = LanWatcher, Anno
     if (watch) watch.stop();
     watch = null; hostPort = 0;
     for (const m of muxes.values()) m.close();
-    muxes.clear(); dropAnn();
+    muxes.clear(); dropAnn(); onStop();
     return true;
   });
   ipcMain.handle('net:peerOpen', async (_e, { peer, role, name }) => {
@@ -158,6 +158,13 @@ function registerNet({ ipcMain, send, requireLicense, Watcher = LanWatcher, Anno
     ann.start();
     return { port };
   });
+  /** Хост играет на своём сервере (а не на LAN-мире): порт известен сразу. */
+  const setWorld = port => {
+    if (watch) { watch.stop(); watch = null; }
+    hostPort = port;
+    send('net:lan', { port, motd: 'server' });
+    for (const m of muxes.values()) if (!m.hostPort) m.host(port);
+  };
   ipcMain.on('net:fromPeer', (_e, peer, buf) => { const m = muxes.get(peer); if (m) m.receive(Buffer.from(buf)); });
   ipcMain.handle('net:peerClose', async (_e, peer) => {
     const m = muxes.get(peer);
@@ -165,6 +172,7 @@ function registerNet({ ipcMain, send, requireLicense, Watcher = LanWatcher, Anno
     dropAnn();
     return true;
   });
+  return { setWorld };
 }
 
 module.exports = { Mux, LanWatcher, LanAnnouncer, parseAnnounce, buildAnnounce, registerNet, MARK };

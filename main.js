@@ -9,6 +9,7 @@ const { prepare: prepareLaunch } = require('./mclauncher');
 const { createGame } = require('./game');
 const { mcVersions, loaderVersions } = require('./versions');
 const { applySkin } = require('./skin');
+const { startAuthStub } = require('./authstub');
 
 // Настройки читаются из config.json (рядом с этим файлом). Переменные WAYFIRE_CLIENT_ID и WAYFIRE_UA главнее.
 let config = {};
@@ -16,7 +17,7 @@ try { config = JSON.parse(fs.readFileSync(path.join(__dirname, 'config.json'), '
 // Application (client) ID из Azure (см. README, шаг 3)
 const CLIENT_ID = process.env.WAYFIRE_CLIENT_ID || config.clientId || 'ВСТАВЬ_СВОЙ_CLIENT_ID';
 // Modrinth просит уникальный User-Agent с контактом
-const USER_AGENT = process.env.WAYFIRE_UA || config.userAgent || 'wayfire-launcher/2.0.0';
+const USER_AGENT = process.env.WAYFIRE_UA || config.userAgent || 'wayfire-launcher/3.0.0';
 
 // Токен обновления хранится зашифрованным средствами системы, а не в открытом виде.
 const sessionFile = () => path.join(app.getPath('userData'), 'session.bin');
@@ -58,6 +59,7 @@ const setSession = r => {
   const { mcToken, ...safe } = r; // eslint-disable-line no-unused-vars
   return safe;
 };
+let stubPort = 0;
 const requireLicense = () => { if (MODE === 'official' || MODE === 'offline') return; if (!session) throw new Error('Нужна подтверждённая лицензия Minecraft: Java Edition. Войди через Microsoft.'); };
 
 const offlineUuid = name => {
@@ -102,11 +104,31 @@ app.whenReady().then(() => {
   ipcMain.handle('auth:open', async (_e, url) => { if (typeof url === 'string' && SAFE_URL.test(url)) shell.openExternal(url); });
 
   // Игра с друзьями (нужна лицензия) и каталог модов (открытый, лицензия не нужна)
-  registerNet({ ipcMain, send, requireLicense });
+  const netApi = registerNet({ ipcMain, send, requireLicense, onStop: () => game.serverStop() });
   registerMods({ ipcMain, send, shell, userAgent: USER_AGENT, curseforgeProxy: config.curseforgeProxy || '', root: path.join(app.getPath('userData'), 'builds') });
 
   // Прямой запуск игры (режим microsoft): файлы с серверов Mojang, проверка сумм, запуск с токеном аккаунта
   const game = createGame({ root: path.join(app.getPath('userData'), 'game'), userAgent: USER_AGENT });
+  let quitting = false; // при выходе сначала дожидаемся, пока прогресс мира вернётся хозяину
+  app.on('will-quit', e => { if (quitting || !game.serverRunning()) return; e.preventDefault(); quitting = true; game.serverStop().finally(() => app.quit()); });
+  ipcMain.handle('net:worlds', async (_e, id) => {
+    if (!/^[a-z0-9_-]{1,40}$/i.test(String(id))) return [];
+    const dir = path.join(app.getPath('userData'), 'builds', String(id), 'saves');
+    if (!fs.existsSync(dir)) return [];
+    return fs.readdirSync(dir).map(n => { try { return { name: n, t: fs.statSync(path.join(dir, n, 'level.dat')).mtimeMs }; } catch (e) { return null; } })
+      .filter(Boolean).sort((a, b) => b.t - a.t);
+  });
+  ipcMain.handle('net:serverStart', async (_e, p) => {
+    requireLicense();
+    const b = p && p.build;
+    if (!b || !/^[a-z0-9_-]{1,40}$/i.test(String(b.id)) || !/^[A-Za-z0-9._ -]{1,40}$/.test(String(b.version))) throw new Error('Не выбрана сборка');
+    const s = (p && p.settings) || {};
+    const gameDir = path.join(app.getPath('userData'), 'builds', String(b.id));
+    const r = await game.serverStart({ build: { world: /^[^\\/:*?"<>|]{1,80}$/.test(String(b.world || '')) && b.world !== '..' && b.world !== '.' ? String(b.world) : '', version: String(b.version), type: ['Forge', 'NeoForge'].includes(b.type) ? b.type : '', loader: String(b.loader || '').slice(0, 40) }, gameDir, settings: { ram: Math.min(parseInt(s.ram, 10) || 2, 8), java: s.java === 'Свой путь' ? 'Свой путь' : '', javaPath: String(s.javaPath || '').slice(0, 300) }, onProgress: pr => send('game:progress', pr) });
+    netApi.setWorld(r.port);
+    return r;
+  });
+  ipcMain.handle('app:config', () => ({ signal: String(config.signalServer || '') }));
   ipcMain.handle('game:start', async (_e, p) => {
     if (MODE === 'official') throw new Error('Сейчас игра запускается через официальный лаунчер (authMode "official" в config.json).');
     let account;
@@ -127,14 +149,13 @@ app.whenReady().then(() => {
       java: s.java === 'Свой путь' ? 'Свой путь' : '', javaPath: String(s.javaPath || '').slice(0, 300),
       w: parseInt(s.w, 10) || 0, h: parseInt(s.h, 10) || 0, full: !!s.full
     };
+    const q = p && p.quickPlay, port = q ? parseInt(q.port, 10) : 0;
+    if (port >= 1024 && port <= 65535) settings.quickPlay = { host: '127.0.0.1', port }; // только свой локальный порт
+    if (MODE === 'offline') settings.authStub = stubPort || (stubPort = await startAuthStub(offlineUuid));
     const gameDir = path.join(app.getPath('userData'), 'builds', String(b.id));
     try { fs.mkdirSync(gameDir, { recursive: true }); applySkin(gameDir, p && p.skin); } catch (e) { /* скин не критичен для запуска */ }
-    return game.start({
-      build: { version: String(b.version || ''), type: String(b.type || ''), loader: String(b.loader || '') },
-      gameDir,
-      auth: account,
-      settings, onProgress: pr => send('game:progress', pr)
-    });
+    const build = { version: String(b.version || ''), type: String(b.type || ''), loader: String(b.loader || '') };
+    return game.start({ build, gameDir, auth: account, settings, onProgress: pr => send('game:progress', pr) });
   });
 
 
@@ -153,6 +174,7 @@ app.whenReady().then(() => {
   });
 
   ipcMain.on('app:quit', () => app.quit());
+  ipcMain.on('app:minimize', () => { if (win && !win.isDestroyed()) win.minimize(); });
   ipcMain.on('app:mode', e => { e.returnValue = MODE; });
   // Добавляет сборку профилем в официальный Minecraft Launcher
   ipcMain.handle('launch:prepare', async (_e, b) => {

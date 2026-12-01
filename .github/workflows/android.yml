@@ -1,0 +1,90 @@
+# Собирает Wayfire для Android (APK) на серверах GitHub. Ничего скачивать и запускать у себя не нужно:
+# загрузи код в репозиторий, и через ~20-40 минут APK появится в разделе Releases (справа на главной странице репозитория,
+# релиз «Wayfire Android») и во вкладке Actions в Artifacts.
+# Запустить вручную: вкладка Actions → «Build Wayfire Android» → Run workflow.
+name: Build Wayfire Android
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+    paths: ['launcher.html', 'modrinth.js', 'curseforge.js', 'config.json', 'android-pojav/**', '.github/workflows/android.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Wayfire
+        uses: actions/checkout@v4
+
+      - name: PojavLauncher (движок, LGPL-3.0)
+        uses: actions/checkout@v4
+        with:
+          repository: PojavLauncherTeam/PojavLauncher
+          ref: b12ad048157b3aa255d078c235dd4571e1900309
+          path: pojav
+
+      - name: Наложить Wayfire на Pojav
+        run: python3 android-pojav/apply.py pojav .
+
+      - name: Android SDK и NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0" "ndk;25.2.9519653" >/dev/null
+
+      - name: Библиотека графики LTW
+        run: |
+          curl -fL -o pojav/app_pojavlauncher/libs/ltw-release.aar \
+            https://github.com/PojavLauncherTeam/LTW/releases/latest/download/ltw-release.aar
+
+      - name: Java для телефона (берём из готового релиза Pojav)
+        run: |
+          mkdir rt && cd rt
+          gh release download -R PojavLauncherTeam/PojavLauncher --pattern '*.apk' --dir .
+          APK=$(ls -S *.apk | head -1)   # самый большой APK: он с Java внутри
+          echo "Берём Java из $APK"
+          unzip -q "$APK" 'assets/components/jre*' -d x
+          cp -r x/assets/components/jre* ../pojav/app_pojavlauncher/src/main/assets/components/
+          ls ../pojav/app_pojavlauncher/src/main/assets/components/
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11'
+
+      - name: Служебные JAR Pojav
+        working-directory: pojav
+        run: gradle :jre_lwjgl3glfw:build --no-daemon
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Собрать APK
+        working-directory: pojav
+        run: |
+          gradle :app_pojavlauncher:assembleDebug
+          mkdir -p ../out
+          cp app_pojavlauncher/build/outputs/apk/debug/app_pojavlauncher-debug.apk ../out/Wayfire-Android.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Wayfire-Android
+          path: out/Wayfire-Android.apk
+
+      - name: Выложить в Releases
+        run: |
+          gh release delete android-latest --yes --cleanup-tag || true
+          gh release create android-latest out/Wayfire-Android.apk \
+            --title "Wayfire Android (последняя сборка)" --prerelease \
+            --notes "Тестовая сборка. Скачай Wayfire-Android.apk на телефон и установи (разреши установку из этого источника). Основа: PojavLauncher (LGPL-3.0), исходники: https://github.com/PojavLauncherTeam/PojavLauncher"

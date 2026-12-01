@@ -152,6 +152,10 @@ label.opt{justify-content:flex-start}
 .frow .st{font-size:8px;color:var(--soft);display:flex;align-items:center;gap:6px}
 .frow .st::before{content:'';width:8px;height:8px;background:#555}
 .frow .st.on{color:#8be06a}.frow .st.on::before{background:#5dbb32}
+.fcard.wide{grid-column:1/-1}.frow.f{cursor:default;flex-wrap:wrap}.frow.f:hover{background:none}.frow.f .tab{padding:6px 10px;font-size:9px}
+.frow.f .fn{flex:1 1 140px;min-width:100px}.frow.f .st{flex:0 0 auto}
+.chatlog{height:230px;overflow:auto;background:#000;border:1px solid #333;padding:10px;display:flex;flex-direction:column;gap:6px;margin-bottom:10px}
+.cm{margin:0;font-size:10px;line-height:1.6;overflow-wrap:anywhere}.cm.me{color:#8be06a}
 .bub{position:absolute;top:17%;transform:translate(-50%,-100%);padding:6px 10px;background:#fff;color:#111;border:2px solid #000;font-size:9px;white-space:nowrap;box-shadow:3px 3px 0 rgba(0,0,0,.4)}
 .bub::after{content:'';position:absolute;left:50%;bottom:-7px;width:8px;height:8px;background:#fff;border:2px solid #000;border-top:0;border-left:0;transform:translateX(-50%) rotate(45deg)}
 .st{display:flex;flex-direction:column;gap:18px}
@@ -267,6 +271,18 @@ body.hw::after{content:"";position:fixed;left:0;right:0;bottom:0;height:24vh;z-i
 @keyframes wfFog{to{opacity:.4}}
 body.calm.hw::after,body.calm .panel>*{animation:none}
 @media(prefers-reduced-motion:reduce){.panel>*,body.hw::after{animation:none}}
+
+/* Новый год */
+#snow,#drifts{position:fixed;left:0;top:0;width:100%;height:100%;pointer-events:none;display:none}
+#snow{z-index:4}#drifts{z-index:0}
+body.ny{--btn-on:#2f7fd6;--btn-hover:#5a86b8;--fire:#9fd0ff;--gold:#bfe3ff;background-color:#050b16}
+body.ny::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;background:radial-gradient(70% 55% at 50% 0%,rgba(80,150,255,.2),transparent 70%),radial-gradient(60% 40% at 50% 105%,rgba(255,255,255,.1),transparent 70%)}
+body.ny .fcard{background:linear-gradient(180deg,#0e1a2c,#070d17);border-color:#2b4a74;box-shadow:0 10px 30px -14px #000,0 0 22px -8px rgba(90,160,255,.45),inset 0 1px 0 rgba(255,255,255,.07)}
+body.ny .fcard:hover{border-color:#9fd0ff;box-shadow:0 14px 34px -12px #000,0 0 28px -6px rgba(150,210,255,.6)}
+body.ny .side{box-shadow:inset 0 0 0 9999px rgba(20,70,140,.3),4px 0 30px -8px rgba(90,160,255,.4)}
+body.ny .tab:hover{box-shadow:0 0 16px -2px rgba(150,210,255,.6)}
+body.ny .main h1,body.ny .main h2{text-shadow:0 0 16px rgba(150,210,255,.6),0 0 34px rgba(90,150,255,.35)}
+body.ny .brand b::after{content:" ❄"}
 </style>
 </head>
 <body>
@@ -274,7 +290,7 @@ body.calm.hw::after,body.calm .panel>*{animation:none}
 <canvas id="embers" aria-hidden="true"></canvas>
 <div class="app">
   <aside class="side">
-    <div class="brand"><img class="logo fire-i" id="logo" alt="" width="44" height="44"><div><b>Wayfire</b><span>Версия 2.0.0</span></div></div>
+    <div class="brand"><img class="logo fire-i" id="logo" alt="" width="44" height="44"><div><b>Wayfire</b><span>Версия 3.0.0</span></div></div>
     <ul class="nav" id="nav" role="list"></ul>
     <div class="foot">
       <button class="tab acct" id="acct" type="button" title="Аккаунт"></button>
@@ -516,7 +532,7 @@ function renderEditor(){
   const f=$('label','fld','Название сборки'),inp=$('input');inp.type='text';inp.value=b.name;inp.maxLength=40;
   inp.addEventListener('input',()=>{b.name=inp.value.trim()||'Без названия';saveBuilds()});f.appendChild(inp);
   const pf=$('div','fld','Картинка сборки');pf.appendChild(imgRow(b.img,u=>{b.img=u;saveBuilds()}));
-  s1.append(f,pf,$('p','hint','Minecraft '+b.version+' · '+b.type));
+    s1.append(f,pf,$('p','hint','Minecraft '+b.version+' · '+b.type));
   const s2=$('div','sec');s2.appendChild($('h3',null,'Моды и шейдеры'));
   const fi=$('input');fi.type='file';fi.accept='.jar,.zip';fi.multiple=true;fi.hidden=true;
   fi.addEventListener('change',async()=>{
@@ -569,7 +585,7 @@ function openCreate(){
     const name=nm.value.trim();
     if(!name){err.textContent='Введите название сборки';nm.focus();return}
     BUILDS.push({id:'b'+Date.now().toString(36),name,img,version:sv.value,type:st.value,loader:st.value==='Ваниль'?'':sl.value,mods:[]});saveBuilds();
-    d.close();bSel=BUILDS.length-1;sheetWas=false;renderBuilds();
+    d.close();bSel=selBuild=BUILDS.length-1;sheetWas=false;renderBuilds();
   }),btn('tab sm','Отмена',()=>d.close()));
   d.append($('h2',null,'Новая сборка'),fb,fn,fv,fs2,ft,fl,err,act);
   d.addEventListener('close',()=>d.remove());
@@ -624,6 +640,67 @@ async function detect(f){
   }
   return null;
 }
+/* ---- перенос данных: файл .wfpack = «WFPK» + версия формата + SHA-256 + gzip(JSON) ---- */
+const PACK={
+  keys:['cfg','builds','chat','mus','snd'],
+  async hash(u){return new Uint8Array(await crypto.subtle.digest('SHA-256',u))},
+  async gz(u,S){return new Uint8Array(await new Response(new Blob([u]).stream().pipeThrough(new S('gzip'))).arrayBuffer())},
+  async make(){
+    const data={};
+    for(const k of this.keys){try{const v=localStorage.getItem(k);if(v!==null)data[k]=v}catch(e){}}
+    const body=new TextEncoder().encode(JSON.stringify({app:'wayfire',format:1,created:new Date().toISOString(),version:'3.0.0',data}));
+    const z=await this.gz(body,CompressionStream),h=await this.hash(z),out=new Uint8Array(37+z.length);
+    out.set([0x57,0x46,0x50,0x4B,1]);out.set(h,5);out.set(z,37);return out;
+  },
+  async read(buf){
+    const u=new Uint8Array(buf);
+    if(u.length<38||String.fromCharCode(...u.slice(0,4))!=='WFPK')throw new Error('Это не файл Wayfire.');
+    if(u[4]>1)throw new Error('Файл создан в более новой версии Wayfire. Обнови лаунчер.');
+    const z=u.slice(37),h=await this.hash(z);
+    if(h.some((x,i)=>x!==u[5+i]))throw new Error('Файл повреждён: контрольная сумма не совпала.');
+    let j;try{j=JSON.parse(new TextDecoder().decode(await this.gz(z,DecompressionStream)))}catch(e){throw new Error('Файл не читается.')}
+    if(!j||j.app!=='wayfire'||!j.data||typeof j.data!=='object')throw new Error('В файле нет данных Wayfire.');
+    return j;
+  },
+  async exportFile(){
+    const u=await this.make(),name='wayfire-'+new Date().toISOString().slice(0,10)+'.wfpack';
+    if(window.WfAndroid){let s='';for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode(...u.subarray(i,i+8192));window.WfAndroid.saveFile(name,btoa(s))}
+    else{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([u],{type:'application/octet-stream'}));a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),10000)}
+    toast('Файл «'+name+'» создан');
+  },
+  pick(){
+    const i=document.createElement('input');i.type='file';i.accept='.wfpack';
+    i.addEventListener('change',async()=>{const f=i.files[0];if(!f)return;try{this.ask(await this.read(await f.arrayBuffer()))}catch(e){toast(em(e))}});
+    i.click();
+  },
+  ask(j){
+    let cfg={},bl=[];
+    try{cfg=JSON.parse(j.data.cfg||'{}')||{};bl=JSON.parse(j.data.builds||'[]')||[]}catch(e){throw new Error('Данные в файле повреждены.')}
+    if(typeof cfg!=='object'||!Array.isArray(bl))throw new Error('Данные в файле повреждены.');
+    modal('Загрузить данные?',[
+      $('p',null,'Ник: '+(cfg.nick||'—')+'. Сборок: '+bl.length+'. Друзей: '+((cfg.friends||[]).length)+'. Файл создан '+String(j.created||'').slice(0,10)+'.'),
+      $('p','hint','Данные на этом устройстве будут заменены. Если там есть что-то нужное, сначала создай файл.')],
+      [['Заменить','red',()=>this.apply(j)],['Отмена','']]);
+  },
+  apply(j){
+    try{
+      for(const k of this.keys)if(typeof j.data[k]==='string')localStorage.setItem(k,j.data[k]);
+      const c=JSON.parse(localStorage.getItem('cfg')||'{}');
+      c.javaPath='';c.java='Автоматически'; // пути с другого устройства здесь не подходят
+      localStorage.setItem('cfg',JSON.stringify(c));
+      toast('Данные загружены, перезапускаю…');setTimeout(()=>location.reload(),700);
+    }catch(e){toast(em(e))}
+  }
+};
+function pickWorld(list){return new Promise(res=>{
+  const d=$('dialog');let done=false;
+  const fin=v=>{if(done)return;done=true;d.close();res(v)};
+  d.setAttribute('aria-label','Мир для игры');
+  d.append($('h2',null,'В какой мир играем?'),$('p','hint','Мир откроется с твоим прогрессом. Всё, что вы построите вместе, сохранится в нём у тебя. Пока идёт игра, не открывай этот мир в одиночной игре.'));
+  list.forEach((w,i)=>d.append(btn('tab sm'+(i?'':' ok'),w.name,()=>fin(w.name))));
+  d.append(btn('tab sm','Новый общий мир',()=>fin('')),btn('tab sm red','Отмена',()=>fin(null)));
+  d.addEventListener('close',()=>{fin(null);d.remove()});document.body.appendChild(d);d.showModal();
+})}
 function modal(h,body,acts){
   const d=$('dialog'),r=$('div','row');d.setAttribute('aria-label',h);
   acts.forEach(([t,c,f])=>r.appendChild(btn('tab sm '+c,t,()=>{d.close();if(f)f()})));
@@ -909,7 +986,7 @@ function renderFriends(){
   function paintJoin(){
     acts.replaceChildren();
     if(F.state==='joined'){
-      acts.append(btn('tab ok big','Играть вместе',()=>NETB?P2P.playHint():toast('Запуск общей игры работает в приложении')),
+      acts.append(btn('tab ok big','Играть вместе',()=>{if(!NETB){toast('Запуск общей игры работает в приложении');return}if(!P2P.port){P2P.playHint();return}if(F.rinfo&&F.rinfo.version)SOC.ensureBuild(F.rinfo);realLaunch({quick:{host:'127.0.0.1',port:P2P.port}})}),
         btn('tab big','Отключиться',()=>{if(NETB&&F.peer)P2P.drop(F.peer,true);F.state='idle';F.peer=null;paintJoin();paintScene()}));
       info.textContent='Подключено к игре друга. Сборка: '+F.room;
     }else{
@@ -920,8 +997,8 @@ function renderFriends(){
   function connect(){
     const n=nick.value.trim();
     if(!n){err.textContent='Введи ник друга';nick.focus();return}
-    if(n.toLowerCase()===F.me.toLowerCase()){err.textContent='Это твой ник. Введи ник друга';return}
-    if(NETB&&!CFG.signal){err.textContent='Для игры по нику нужен сервер комнат. Без сервера используй карточку «Без сервера: по коду».';return}
+    if(n.toLowerCase()===NN().toLowerCase()){err.textContent='Это твой ник. Введи ник друга';return}
+    if(NETB&&!SIG()){err.textContent='Для игры по нику нужен сервер комнат. Без сервера используй карточку «Без сервера: по коду».';return}
     err.textContent='';F.state='search';F.peer=n;paintJoin();paintScene();
     if(P2P.ready()){P2P.join(n).catch(e=>P2P.fail(em(e),n));return}
     clearTimeout(F.t);
@@ -945,14 +1022,14 @@ function renderFriends(){
   /* карточка: открыть свою игру */
   const host=$('section','fcard'),me=$('input'),fm=$('label','fld','Твой ник'),fb=$('label','fld','Какую сборку открыть'),sb=sel(BUILDS.map(b=>b.name));
   me.type='text';me.maxLength=16;me.value=F.me;me.setAttribute('aria-label','Твой ник');
-  me.addEventListener('input',()=>{F.me=me.value.trim()||'Steve';CFG.nick=F.me;saveCfg();paintScene()});
+  me.addEventListener('input',()=>{F.me=me.value.trim()||'Steve';CFG.nick=F.me;saveCfg();paintScene();SOC.nickChanged()});
   fm.appendChild(me);fb.appendChild(sb);
   const hs=$('p','hint');
   const hb=btn('tab big','',()=>{
     if(NETB){
-      if(!CFG.signal){toast('Для игры по нику нужен сервер комнат. Без сервера используй «по коду».');return}
+      if(!SIG()){toast('Для игры по нику нужен сервер комнат. Без сервера используй «по коду».');return}
       const on=!F.host;hb.disabled=true;
-      P2P.setHost(on,sb.selectedIndex).then(()=>{F.host=on}).catch(e=>toast(em(e))).finally(()=>{hb.disabled=false;paintHost();paintScene()});
+      P2P.setHost(on,sb.selectedIndex).then(()=>{F.host=on;if(on&&P2P.srv){selBuild=sb.selectedIndex;realLaunch({quick:{host:'127.0.0.1',port:P2P.lan}})}}).catch(e=>toast(em(e))).finally(()=>{hb.disabled=false;paintHost();paintScene()});
       return;
     }
     F.host=!F.host;paintHost();paintScene();
@@ -969,11 +1046,11 @@ function renderFriends(){
     else tagPeer.replaceChildren($('span','dim',F.state==='search'?'Ищем…':'Ждём друга…'));
     pill.textContent=F.state==='joined'?'Вы вместе: '+F.me+' и '+F.peer
       :F.state==='search'?'Ищем игру друга «'+F.peer+'»…'
-      :F.host?'Игра открыта: друзья подключаются по нику «'+F.me+'»':'У костра пока один';
+      :F.host?'Игра открыта: друзья подключаются по нику «'+NN()+'»':'У костра пока один';
     pill.classList.toggle('on',F.state==='joined'||F.host);
     paintHost();redraw();
   }
-  const g=$('div','fgrid');
+  const g=$('div','fgrid'),fc=friendsCard();g.appendChild(fc);
   if(NETB){
     const cc=$('section','fcard');
     cc.append($('h3',null,'Играть с другом по коду'),
@@ -981,11 +1058,11 @@ function renderFriends(){
       $('p','hint','Нужно: Wayfire у обоих, одна версия игры и одинаковые моды.'),
       btn('tab ok big','Я хозяин: создать код',()=>codeHostUI()),btn('tab big','Я друг: вставить код',()=>codeJoinUI()));
     g.appendChild(cc);
-    if(CFG.signal)g.append(join,host);
+    if(SIG())g.append(join,host);
   }else g.append(join,host);
   root.append(tt,scene,pill,g,$('p','hint',NETB?'Игра идёт напрямую между вами, сервер комнат только помогает найти друг друга.':'Это демонстрация: настоящая сеть работает в приложении.'));
   panel.replaceChildren(root);
-  F.ui={paintJoin,paintScene,err:t=>{err.textContent=t},host:()=>paintHost()};
+  F.ui={friends:fc.paint,paintJoin,paintScene,err:t=>{err.textContent=t},host:()=>paintHost()};
   paintJoin();paintScene();startFire();
 }
 
@@ -1045,50 +1122,67 @@ function codeJoinUI(){
 const NETB=(window.wayfire&&window.wayfire.net)||null;
 const friendList=()=>NETB?CFG.friends.map(n=>({n,on:false,room:''})):FRIENDS;
 const NICKRE=/^[A-Za-z0-9_]{3,16}$/;
+let DEFSIG='';
+const NN=()=>NICKRE.test(F.me)?F.me:(CFG.fnick&&NICKRE.test(CFG.fnick)?CFG.fnick:(CFG.fnick=genNick(),saveCfg(),CFG.fnick));
+const genNick=()=>['Ember','Spark','Blaze','Cinder','Flint','Torch','Ash','Coal'][Math.random()*8|0]+'_'+(1000+Math.random()*90000|0);
+const newSid=()=>Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(16).padStart(2,'0')).join('');
 const P2P={es:null,key:'',nick:'',pcs:{},waits:{},lan:0,n:0,codePeer:'',
-  ready(){return !!NETB&&!!CFG.signal},
-  url(p){return CFG.signal.replace(/\/+$/,'')+p},
+  ready(){return !!NETB&&!!SIG()},
+  url(p){return SIG().replace(/\/+$/,'')+p},
   ui(){if(F.ui){F.ui.paintJoin();F.ui.paintScene()}},
   async post(path,body){
     const r=await fetch(this.url(path),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({from:this.nick,key:this.key,...body})});
     if(!r.ok)throw new Error(r.status===404?'offline':'Сервер комнат ответил ошибкой '+r.status);
+    return r.json().catch(()=>null);
   },
   send(to,type,data){return this.post('/v1/send',{to,type,data})},
   close(){if(this.es){this.es.close();this.es=null}this.key=''},
   connect(){
-    if(this.es&&this.key&&this.nick===F.me)return Promise.resolve();
-    if(!NICKRE.test(F.me))return Promise.reject(new Error('Ник для сетевой игры: латиница, цифры и _ (3–16 символов).'));
-    this.close();this.nick=F.me;
-    return new Promise((res,rej)=>{
-      const es=new EventSource(this.url('/v1/stream?nick='+encodeURIComponent(F.me)));this.es=es;
-      es.addEventListener('hello',e=>{this.key=JSON.parse(e.data).key;res()});
+    if(this.es&&this.key&&this.nick===NN())return Promise.resolve();
+    if(this.pend&&this.pendNick===NN())return this.pend;
+    const nn=NN();this.close();this.nick=nn;this.pendNick=nn;
+    this.pend=new Promise((res,rej)=>{
+      const es=new EventSource(this.url('/v1/stream?nick='+encodeURIComponent(nn)+'&sid='+encodeURIComponent(CFG.sid||'')));this.es=es;
+      es.addEventListener('hello',e=>{this.key=JSON.parse(e.data).key;SOC.onHello();res()});
       es.addEventListener('msg',e=>this.onMsg(JSON.parse(e.data)));
+      es.addEventListener('presence',e=>SOC.onPresence(JSON.parse(e.data)));
       es.onerror=()=>{
         const had=!!this.key;es.close();this.es=null;this.key='';
-        if(!had)rej(new Error('Нет связи с сервером комнат или ник «'+F.me+'» уже занят.'));
-        else{this.closePeers();F.host=false;F.state='idle';F.peer=null;this.ui();toast('Связь с сервером комнат потеряна')}
+        if(!had)rej(new Error('Нет связи с сервером друзей или ник «'+nn+'» уже занят.'));
+        else{this.closePeers();F.host=false;F.state='idle';F.peer=null;this.ui();SOC.dropped()}
       };
-    });
+    }).finally(()=>{this.pend=null});
+    return this.pend;
   },
   async setHost(on,idx){
     if(on){
       await this.connect();
-      await NETB.hostStart();
       const b=BUILDS[idx]||BUILDS[0]||{};
-      await this.post('/v1/host',{hosting:true,info:{build:b.name||'',version:b.version||''}});
+      this.srv=true;
+      if(this.srv){
+        const wl=await NETB.worlds(b.id);
+        this.world='';
+        if(wl.length){const w=await pickWorld(wl);if(w===null)throw new Error('Отменено');this.world=w}
+        toast('Запускаю сервер игры. В первый раз он скачивается и ставится, это несколько минут…');
+        const r=await NETB.serverStart({build:{id:b.id,version:b.version,type:b.type,loader:b.loader,world:this.world},settings:{ram:CFG.ram,java:CFG.java,javaPath:CFG.javaPath}});
+        this.lan=r.port;
+      }else await NETB.hostStart();
+      await this.post('/v1/host',{hosting:true,info:{build:b.name||'',version:b.version||'',type:b.type||'',loader:b.loader||''}});
     }else{
       if(this.key)await this.post('/v1/host',{hosting:false}).catch(()=>{});
-      await NETB.hostStop();this.closePeers();this.lan=0;
+      await NETB.hostStop();this.closePeers();this.lan=0;this.srv=false;
     }
   },
   hostText(){
     if(!F.host)return 'Пока игра закрыта, друзья не смогут к тебе подключиться.';
-    if(!this.ready())return 'Игра открыта. Друзья подключатся к тебе по нику «'+F.me+'».';
-    return this.lan?'Мир найден (порт '+this.lan+'). Друзья подключаются по нику «'+F.me+'».':'Теперь запусти Minecraft, открой свой мир и нажми Esc, затем «Открыть для сети».';
+    if(!this.ready())return 'Игра открыта. Друзья подключатся к тебе по нику «'+NN()+'».';
+    if(this.srv)return 'Сервер игры работает. Друзья подключаются по нику «'+NN()+'» и попадают в твой мир. Запуская сервер, ты принимаешь EULA Mojang (minecraft.net/eula).';
+    return this.lan?'Мир найден (порт '+this.lan+'). Друзья подключаются по нику «'+NN()+'».':'Теперь запусти Minecraft, открой свой мир и нажми Esc, затем «Открыть для сети».';
   },
   onMsg(m){
+    if(SOC.onMsg(m))return;
     if(m.type==='request')return this.onRequest(m.from);
-    if(m.type==='accept'||m.type==='deny'){const w=this.waits[m.from];if(w)w(m.type==='accept');return}
+    if(m.type==='accept'||m.type==='deny'){const w=this.waits[m.from];if(w)w(m.type==='accept',m.data);return}
     const e=this.pcs[m.from];if(!e)return;
     if(m.type==='offer')return this.onOffer(m.from,m.data);
     if(m.type==='answer'){e.pc.setRemoteDescription(m.data).then(()=>this.flush(e)).catch(()=>{});return}
@@ -1097,12 +1191,14 @@ const P2P={es:null,key:'',nick:'',pcs:{},waits:{},lan:0,n:0,codePeer:'',
   flush(e){(e.q||[]).splice(0).forEach(c=>e.pc.addIceCandidate(c).catch(()=>{}))},
   onRequest(from){
     if(!F.host||!this.lan||this.pcs[from]){
-      this.send(from,'deny',null).catch(()=>{});
+      this.send(from,'deny',F.host&&!this.lan?{why:'noworld'}:null).catch(()=>{});
       if(F.host&&!this.lan)toast('«'+from+'» хочет зайти. Сначала открой мир для сети в Minecraft');
       return;
     }
+    const allow=()=>{this.mkPc(from,'host');this.send(from,'accept',null).catch(()=>{})};
+    if(SOC.isFriend(from))return allow();
     modal('Запрос на вход',[$('p',null,'«'+from+'» хочет зайти в твою игру. Разрешить?')],
-      [['Разрешить','ok',()=>{this.mkPc(from,'host');this.send(from,'accept',null).catch(()=>{})}],['Отклонить','',()=>this.send(from,'deny',null).catch(()=>{})]]);
+      [['Разрешить','ok',allow],['Отклонить','',()=>this.send(from,'deny',null).catch(()=>{})]]);
   },
   mkPc(peer,role,offerer=(role==='join')){
     const pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]}),e={pc,dc:null,role,q:[],t:0};
@@ -1134,7 +1230,6 @@ const P2P={es:null,key:'',nick:'',pcs:{},waits:{},lan:0,n:0,codePeer:'',
       F.state='joined';F.peer=who;F.pop=performance.now();burst();sSwitch();
       if(role==='join'){
         this.port=r.port;
-        if(!(e&&e.code)){CFG.friends=[...new Set([...CFG.friends,peer])];saveCfg()}
         toast('Открой Minecraft, раздел «Сетевая игра»: там появится мир «Игра '+who+'»');
       }else toast('«'+who+'» подключился к твоей игре');
       this.ui();
@@ -1145,10 +1240,13 @@ const P2P={es:null,key:'',nick:'',pcs:{},waits:{},lan:0,n:0,codePeer:'',
     let info;
     try{info=await (await fetch(this.url('/v1/lookup?nick='+encodeURIComponent(nick)))).json()}catch(e){throw new Error('Нет связи с сервером комнат.')}
     if(!info.online||!info.hosting)throw new Error('Игрок «'+nick+'» не в сети или не открыл игру');
-    F.room=info.info&&info.info.build?info.info.build:'';
-    const ok=await new Promise(res=>{this.waits[nick]=res;this.send(nick,'request',null).catch(()=>res(false));setTimeout(()=>res(false),60000)});
+    F.room=info.info&&info.info.build?info.info.build:'';F.rinfo=info.info||null;
+    const ok=await new Promise(res=>{this.waits[nick]=(a,d)=>res({a,d});this.send(nick,'request',null).catch(()=>res({a:false}));setTimeout(()=>res({a:false}),60000)});
     delete this.waits[nick];
-    if(!ok)throw new Error('«'+nick+'» не принял запрос');
+    if(!ok.a){
+      const nw=!!(ok.d&&ok.d.why==='noworld'),e=new Error(nw?'«'+nick+'» ещё не открыл мир для сети.':'«'+nick+'» не принял запрос');
+      e.noworld=nw;throw e;
+    }
     const e=this.mkPc(nick,'join');
     const off=await e.pc.createOffer();await e.pc.setLocalDescription(off);
     await this.send(nick,'offer',{type:off.type,sdp:off.sdp});
@@ -1212,6 +1310,191 @@ const P2P={es:null,key:'',nick:'',pcs:{},waits:{},lan:0,n:0,codePeer:'',
     modal('Играть вместе',[$('p',null,'Запусти Minecraft той же версии, что и у друга. В разделе «Сетевая игра» появится мир «Игра '+(F.peer||'')+'». Если его нет, подожди несколько секунд.')],[['Понятно','ok']]);
   }
 };
+/* ---- друзья: заявки по нику, чат, статус «в сети», приглашения ---- */
+const SIG=()=>(CFG.signal||DEFSIG||'').trim();
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const lowEq=(a,b)=>String(a).toLowerCase()===String(b).toLowerCase();
+const SOC={
+  state:'off',err:'',st:{},unread:{},view:null,retry:0,rt:0,nt:0,
+  chat:(()=>{try{return JSON.parse(localStorage.getItem('chat')||'{}')}catch(e){return {}}})(),
+  isFriend(n){return CFG.friends.some(f=>lowEq(f,n))},
+  statusOf(n){return this.st[String(n).toLowerCase()]||{online:false}},
+  repaint(){if(F.ui&&F.ui.friends)F.ui.friends()},
+  stateText(){
+    if(!SIG())return 'Сервер друзей не указан. Впиши его адрес в config.json (поле signalServer), как в README.';
+    return {connecting:'Подключаемся к серверу друзей…',on:'Сервер друзей: подключено',error:this.err||'Нет связи с сервером друзей. Пробуем ещё раз…',off:'Нет связи с сервером друзей'}[this.state];
+  },
+  start(){
+    clearTimeout(this.rt);
+    if(!SIG()){this.state='off';this.repaint();return}
+    this.state='connecting';this.repaint();
+    P2P.connect().catch(e=>{this.state='error';this.err=em(e);this.repaint();this.later()});
+  },
+  later(){clearTimeout(this.rt);this.rt=setTimeout(()=>this.start(),Math.min(30000,3000*2**Math.min(this.retry++,4)))},
+  nickChanged(){clearTimeout(this.nt);this.nt=setTimeout(()=>{if(SIG()&&NN()!==this.nn){this.nn=NN();this.start()}},1200)},
+  onHello(){this.nn=NN();this.state='on';this.err='';this.retry=0;this.watch();this.repaint()},
+  dropped(){this.state='error';this.err='Связь с сервером друзей потеряна. Подключаемся снова…';this.st={};this.repaint();this.later()},
+  watch(){P2P.post('/v1/watch',{nicks:CFG.friends.filter(n=>NICKRE.test(n))}).then(j=>((j&&j.presence)||[]).forEach(p=>this.onPresence(p))).catch(()=>{})},
+  onPresence(p){this.st[String(p.nick).toLowerCase()]=p;this.repaint()},
+  async add(n){
+    n=n.trim();
+    if(!NICKRE.test(n))throw new Error('Ник: латиница, цифры и _ (3–16 символов).');
+    if(lowEq(n,NN()))throw new Error('Это твой ник.');
+    if(this.isFriend(n))throw new Error('«'+n+'» уже в друзьях.');
+    if(this.state!=='on')throw new Error('Нет связи с сервером друзей.');
+    await P2P.send(n,'friend',null);
+    if(!CFG.out.some(o=>lowEq(o,n)))CFG.out.push(n);
+    saveCfg();this.repaint();
+  },
+  cancel(n){CFG.out=CFG.out.filter(o=>!lowEq(o,n));saveCfg();this.repaint()},
+  addLocal(n){
+    if(!this.isFriend(n))CFG.friends.push(n);
+    CFG.out=CFG.out.filter(o=>!lowEq(o,n));saveCfg();this.watch();this.repaint();
+  },
+  remove(n){
+    CFG.friends=CFG.friends.filter(f=>!lowEq(f,n));saveCfg();
+    P2P.send(n,'unfriend',null).catch(()=>{});this.watch();this.repaint();
+  },
+  pushLog(n,me,t){
+    const k=String(n).toLowerCase(),l=(this.chat[k]=this.chat[k]||[]);
+    const m={me,t,ts:Date.now()};l.push(m);if(l.length>50)l.splice(0,l.length-50);
+    try{localStorage.setItem('chat',JSON.stringify(this.chat))}catch(e){}
+    if(this.view&&lowEq(this.view.n,n))this.view.add(m);
+    else if(!me){this.unread[k]=(this.unread[k]||0)+1;toast(n+': '+t.slice(0,60));this.repaint()}
+  },
+  async sendChat(n,t){
+    if(this.state!=='on')throw new Error('Нет связи с сервером друзей.');
+    try{await P2P.send(n,'chat',{t})}catch(e){throw new Error('«'+n+'» не в сети: сообщение не доставлено.')}
+    this.pushLog(n,true,t);
+  },
+  /* чужие сообщения: возвращает true, если обработано здесь */
+  onMsg(m){
+    const f=m.from,t=m.type,ok=ty=>P2P.send(f,ty,null).catch(()=>{});
+    if(t==='friend'){
+      if(this.isFriend(f)){ok('friend-ok');return true}
+      modal('Заявка в друзья',[$('p',null,'Игрок «'+f+'» хочет добавить тебя в друзья.')],
+        [['Принять','ok',()=>{this.addLocal(f);ok('friend-ok')}],['Отклонить','',()=>ok('friend-no')]]);
+      return true;
+    }
+    if(t==='friend-ok'){
+      if(CFG.out.some(o=>lowEq(o,f))){this.addLocal(f);toast('«'+f+'» принял заявку: теперь вы друзья')}
+      return true;
+    }
+    if(t==='friend-no'){
+      if(CFG.out.some(o=>lowEq(o,f))){this.cancel(f);toast('«'+f+'» отклонил заявку')}
+      return true;
+    }
+    if(t==='unfriend'){if(this.isFriend(f)){this.remove(f);toast('«'+f+'» удалил тебя из друзей')}return true}
+    if(t==='chat'){if(this.isFriend(f)&&m.data&&m.data.t)this.pushLog(f,false,String(m.data.t));return true}
+    if(t==='invite'){if(this.isFriend(f)&&m.data)this.onInvite(f,m.data);return true}
+    if(t==='invite-ok'){toast('«'+f+'» принял приглашение и подключается');return true}
+    if(t==='invite-no'){toast('«'+f+'» отказался от приглашения');return true}
+    return false;
+  },
+  onInvite(f,d){
+    const mod=d.type&&d.type!=='Ваниль'?' · '+d.type:'';
+    modal('Приглашение в игру',[$('p',null,'«'+f+'» зовёт тебя играть: «'+d.build+'», Minecraft '+d.version+mod+'.'),
+      $('p','hint','Версия игры и моды должны совпадать с хозяином. После согласия игра запустится сама и подключит тебя к его миру.')],
+      [['Принять','ok',()=>{P2P.send(f,'invite-ok',null).catch(()=>{});this.joinPlay(f,d)}],['Отклонить','',()=>P2P.send(f,'invite-no',null).catch(()=>{})]]);
+  },
+  /* сборка под версию хозяина: берём свою такую же или создаём */
+  ensureBuild(d){
+    let i=BUILDS.findIndex(b=>b.version===d.version&&b.type===(d.type||'Ваниль'));
+    if(i<0){
+      const t=d.type||'Ваниль';
+      BUILDS.push({id:'b'+Date.now().toString(36),name:d.build||'Игра с другом',img:PRESETS[0],version:d.version,type:t,loader:t==='Ваниль'?'':(d.loader||'Рекомендуемая'),mods:[]});
+      saveBuilds();i=BUILDS.length-1;
+    }
+    selBuild=i;return i;
+  },
+  /* соединиться с хозяином, дождаться его мира и запустить игру сразу на его сервере */
+  async joinPlay(nick,d){
+    if(!NETB||!(window.wayfire&&window.wayfire.game)){toast('Совместная игра работает в приложении');return}
+    if(d)this.ensureBuild(d);
+    let stop=false;
+    const dlg=$('dialog'),info=$('p',null,'Подключаемся к «'+nick+'»…');
+    dlg.setAttribute('aria-label','Подключение к другу');
+    dlg.append($('h2',null,'Игра с «'+nick+'»'),info,btn('tab sm','Отмена',()=>dlg.close()));
+    dlg.addEventListener('close',()=>{stop=true;dlg.remove()});document.body.appendChild(dlg);dlg.showModal();
+    try{
+      P2P.port=0;F.state='search';F.peer=nick;P2P.ui();
+      for(let i=0;;i++){
+        try{await P2P.join(nick);break}
+        catch(e){
+          if(!e.noworld||i>=30||stop)throw e;
+          info.textContent='«'+nick+'» ещё не открыл мир для сети. Ждём…';await sleep(6000);if(stop)return;
+        }
+      }
+      for(let i=0;i<100&&!(F.state==='joined'&&P2P.port);i++){
+        if(stop)return;
+        if(F.state==='idle')throw new Error('Не удалось соединиться напрямую. Так бывает за некоторыми роутерами.');
+        await sleep(300);
+      }
+      if(!P2P.port)throw new Error('Соединение не установилось.');
+      dlg.close();
+      return realLaunch({quick:{host:'127.0.0.1',port:P2P.port}});
+    }catch(e){if(!stop)info.textContent=em(e)}
+  },
+  async invite(n,idx){
+    const b=BUILDS[idx];if(!b)return;
+    try{
+      await P2P.setHost(true,idx);F.host=true;
+      await P2P.send(n,'invite',{build:b.name,version:b.version,type:b.type,loader:b.loader});
+      selBuild=idx;
+      if(P2P.srv){toast('Приглашение отправлено. «'+n+'» зайдёт сам, а ты сразу попадёшь на свой сервер.');realLaunch({quick:{host:'127.0.0.1',port:P2P.lan}})}
+      else{toast('Приглашение отправлено. Когда игра запустится, открой мир для сети (Esc → «Открыть для сети»): «'+n+'» зайдёт сам.');realLaunch()}
+    }catch(e){toast(e&&e.message==='offline'?'«'+n+'» не в сети':em(e))}
+  }
+};
+function openChat(n){
+  const d=$('dialog'),log=$('div','chatlog'),inp=$('input'),err=$('div','err');
+  d.setAttribute('aria-label','Чат с '+n);
+  const add=m=>{log.appendChild($('p','cm'+(m.me?' me':''),(m.me?'Ты':n)+': '+m.t));log.scrollTop=log.scrollHeight};
+  (SOC.chat[n.toLowerCase()]||[]).forEach(add);
+  SOC.view={n,add};SOC.unread[n.toLowerCase()]=0;SOC.repaint();
+  const send=()=>{const t=inp.value.trim();if(!t)return;err.textContent='';SOC.sendChat(n,t).then(()=>{inp.value=''}).catch(e=>{err.textContent=em(e)})};
+  inp.type='text';inp.maxLength=300;inp.placeholder='Сообщение';inp.setAttribute('aria-label','Сообщение');
+  inp.addEventListener('keydown',e=>{if(e.key==='Enter')send()});
+  const row=$('div','row');row.append(inp,btn('tab sm ok','Отправить',send),btn('tab sm','Закрыть',()=>d.close()));
+  d.append($('h2',null,'Чат: '+n),log,err,row);
+  d.addEventListener('close',()=>{SOC.view=null;d.remove()});document.body.appendChild(d);d.showModal();inp.focus();
+}
+function openInvite(n){
+  if(!NETB){toast('Приглашения работают в приложении');return}
+  const sb=sel(BUILDS.map(b=>b.name)),f=$('label','fld','Сборка');
+  sb.selectedIndex=Math.min(selBuild,BUILDS.length-1);f.appendChild(sb);
+  modal('Пригласить «'+n+'»',[$('p','hint','Лаунчер откроет игру для друзей, запустит эту сборку и отправит приглашение. Когда друг согласится, его лаунчер сам подключит его к твоему миру.'),f],
+    [['Пригласить','ok',()=>SOC.invite(n,sb.selectedIndex)],['Отмена','']]);
+}
+function friendsCard(){
+  const c=$('section','fcard'),list=$('div'),err=$('div','err'),st=$('p','hint'),me=$('p','hint'),inp=$('input'),row=$('div','row');
+  inp.type='text';inp.maxLength=16;inp.placeholder='Ник друга';inp.setAttribute('aria-label','Ник друга');
+  const go=()=>{err.textContent='';SOC.add(inp.value).then(()=>{inp.value='';toast('Заявка отправлена. Ждём ответа друга.')}).catch(e=>{err.textContent=em(e)})};
+  inp.addEventListener('keydown',e=>{if(e.key==='Enter')go()});
+  row.append(inp,btn('tab sm ok','Добавить',go),btn('tab sm','Скопировать мой ник',()=>{try{navigator.clipboard.writeText(NN());toast('Ник скопирован')}catch(e){toast('Твой ник: '+NN())}}));
+  function paint(){
+    me.textContent='Твой ник для друзей: '+NN()+'. Друг вводит его у себя, и ты получишь заявку.';
+    st.textContent=SOC.stateText();
+    list.replaceChildren();
+    CFG.out.filter(n=>!SOC.isFriend(n)).forEach(n=>{
+      const r=$('div','frow f');
+      r.append(headSvg(n),$('span','fn',n),$('span','st','ждёт ответа'),btn('tab sm','Отменить',()=>SOC.cancel(n)));
+      list.appendChild(r);
+    });
+    [...CFG.friends].sort((a,b)=>SOC.statusOf(b).online-SOC.statusOf(a).online).forEach(n=>{
+      const s=SOC.statusOf(n),un=SOC.unread[n.toLowerCase()]||0,r=$('div','frow f');
+      const txt=SOC.state!=='on'?'нет связи':s.online?(s.hosting?'играет: '+((s.info&&s.info.build)||'мир открыт'):'в сети'):'не в сети';
+      const inv=btn('tab sm ok','Пригласить',()=>openInvite(n));inv.disabled=!s.online;
+      r.append(headSvg(n),$('span','fn',n),$('span','st'+(s.online&&SOC.state==='on'?' on':''),txt),
+        btn('tab sm','Чат'+(un?' ('+un+')':''),()=>openChat(n)),inv,
+        btn('tab sm red','Удалить',()=>modal('Удалить из друзей?',[$('p',null,'«'+n+'» пропадёт из твоих друзей, а ты из его списка.')],[['Удалить','red',()=>SOC.remove(n)],['Отмена','']])));
+      list.appendChild(r);
+    });
+    if(!list.children.length)list.appendChild($('p','hint','Друзей пока нет. Впиши ник друга и нажми «Добавить».'));
+  }
+  c.className+=' wide';c.append($('h3',null,'Друзья'),me,st,row,err,list);c.paint=paint;paint();
+  return c;
+}
 if(NETB){
   NETB.onToPeer((peer,buf)=>{const e=P2P.pcs[peer];if(e&&e.dc&&e.dc.readyState==='open')e.dc.send(buf)});
   NETB.onLan(i=>{P2P.lan=i.port;if(F.ui)F.ui.host()});
@@ -1347,18 +1630,39 @@ function drawActors(x,t){
 }
 
 /* ---- настройки (хранятся в браузере) ---- */
-const DEF={halloween:true,ram:4,java:'Автоматически',javaPath:'',jvm:'-XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC -XX:G1NewSizePercent=30 -XX:G1ReservePercent=20 -XX:G1HeapRegionSize=8M',dir:'~/.wayfire',w:'1280',h:'720',full:false,close:true,vm:100,vs:100,anim:true,nick:'Steve',ms:null,licEver:false,tour:false,signal:'',friends:[],skinUrl:null,gen:null,slim:false};
+const DEF={newyear:true,halloween:false,ram:4,java:'Автоматически',javaPath:'',jvm:'-XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC -XX:G1NewSizePercent=30 -XX:G1ReservePercent=20 -XX:G1HeapRegionSize=8M',dir:'~/.wayfire',w:'1280',h:'720',full:false,close:true,vm:100,vs:100,anim:true,nick:'Steve',ms:null,licEver:false,tour:false,signal:'',friends:[],out:[],sid:'',skinUrl:null,gen:null,slim:false};
 const CFG={...DEF};
 try{Object.assign(CFG,JSON.parse(localStorage.getItem('cfg')||'{}'))}catch(e){}
 if(CFG.jvm==='-XX:+UseG1GC')CFG.jvm=DEF.jvm;
 if(!CFG.v1){CFG.close=true;CFG.v1=1}
+if(!CFG.v3){CFG.newyear=true;CFG.halloween=false;CFG.v3=1}
 const saveCfg=()=>{try{localStorage.setItem('cfg',JSON.stringify(CFG))}catch(e){}};
-VOL.m=CFG.vm/100;VOL.s=CFG.vs/100;F.me=(CFG.nick&&CFG.nick!=='MeltedLace96781'?CFG.nick:'Steve');CFG.nick=F.me;
+VOL.m=CFG.vm/100;VOL.s=CFG.vs/100;F.me=(CFG.nick&&CFG.nick!=='MeltedLace96781'&&CFG.nick!=='Steve'?CFG.nick:genNick());CFG.nick=F.me;if(!CFG.sid)CFG.sid=newSid();CFG.out=CFG.out||[];saveCfg();
 
 /* Хэллоуин */
 (()=>{const L=document.getElementById('hwl'),E=['🎃','🦇','👻','🦇','🎃','🕷️','🦇','👻'];
 for(let i=0;i<14;i++){const e=document.createElement('i');e.textContent=E[i%E.length];e.style.cssText='left:'+(3+i*7)+'%;font-size:'+(22+(i*7)%22)+'px;--dx:'+((i%2?1:-1)*(30+(i*13)%60))+'px;animation-duration:'+(14+(i*5)%12)+'s;animation-delay:-'+(i*2.3)+'s';L.appendChild(e)}})();
-const applyHw=()=>document.body.classList.toggle('hw',!!CFG.halloween);applyHw();
+const applyHw=()=>{document.body.classList.toggle('ny',!!CFG.newyear);document.body.classList.toggle('hw',!!CFG.halloween&&!CFG.newyear);if(window.wfSnow)window.wfSnow(!!CFG.newyear)};
+/* Новый год: падающий снег и сугробы внизу экрана */
+(()=>{const sn=document.createElement('canvas'),dr=document.createElement('canvas');sn.id='snow';dr.id='drifts';document.body.append(sn,dr);
+const c=sn.getContext('2d'),d=dr.getContext('2d');let W=0,H=0,fl=[],on=false,raf=0,t0=0;
+const calm=()=>matchMedia('(prefers-reduced-motion:reduce)').matches||document.body.classList.contains('calm');
+function drifts(){const s=document.querySelector('.side'),sw=s?s.offsetWidth:0,P=8;d.clearRect(0,0,W,H);
+ for(let x=0;x<W;x+=P){const big=Math.max(0,Math.min(1,(x-sw-10)/140)),y=14+6*Math.sin(x/37)+4*Math.sin(x/13+1)+big*(12+14*Math.max(0,Math.sin(x/170+.8))+6*Math.sin(x/61)),h=Math.round(y/P)*P;
+  d.fillStyle='#b7cdee';d.fillRect(x,H-h,P,h);d.fillStyle='#dbe8fb';d.fillRect(x,H-h,P,Math.max(P,h-P*2));d.fillStyle='#fff';d.fillRect(x,H-h,P,P);
+  if((x/P+Math.round(h/P))%3===0){d.fillStyle='#fff';d.fillRect(x,H-h+P,P/2,P/2)}}}
+const LAY=[{s:2,v:.35,a:.45,w:.4},{s:3,v:.8,a:.75,w:.8},{s:5,v:1.5,a:1,w:1.4}];
+function size(){W=sn.width=dr.width=innerWidth;H=sn.height=dr.height=innerHeight;const n=Math.min(170,Math.round(W/8));fl=Array.from({length:n},(_,i)=>({l:LAY[i%3===0?2:i%3],x:Math.random()*W,y:Math.random()*H,p:Math.random()*6.28}));drifts()}
+function draw(t){if(!on)return;const dt=Math.min(40,t-t0||16)/16;t0=t;c.clearRect(0,0,W,H);
+ const wind=.35+Math.sin(t/4000)*.3+Math.max(0,Math.sin(t/1700))*.4,still=calm()||document.hidden;
+ for(const f of fl){const L=f.l;if(!still){f.y+=L.v*dt;f.x+=(Math.sin(t/900+f.p)*.35+wind*L.w)*dt;if(f.y>H+6){f.y=-6;f.x=Math.random()*W}if(f.x>W+6)f.x=-6;if(f.x<-6)f.x=W+6}
+  c.globalAlpha=L.a;c.fillStyle='#fff';c.fillRect(Math.round(f.x),Math.round(f.y),L.s,L.s)}
+ raf=requestAnimationFrame(draw)}
+window.wfSnow=v=>{on=v;sn.style.display=dr.style.display=v?'block':'none';cancelAnimationFrame(raf);if(v){size();t0=0;raf=requestAnimationFrame(draw)}};
+addEventListener('resize',()=>{if(on)size()})})();
+applyHw();
+// адрес сервера друзей берём из config.json, затем входим в сеть
+if(window.wayfire&&window.wayfire.cfg)window.wayfire.cfg().then(c=>{DEFSIG=(c&&c.signal)||'';SOC.start()}).catch(()=>SOC.start());else SOC.start();
 const curGen=()=>({...avatar(F.me),...(CFG.gen||{})});
 if(CFG.skinUrl){const im=new Image();im.onload=()=>{SK.mine=mkSk(normSkin(im),CFG.slim);redraw()};im.src=CFG.skinUrl}
 else if(CFG.gen)SK.mine=mkSk(genSkin(curGen()),CFG.slim);
@@ -1422,7 +1726,7 @@ function renderSettings(){
   const who=$('section','fcard'),acc=$('div','acc'),accT=$('div'),accN=$('b'),accS=$('p','hint'),face=$('span'),msBox=$('div','row');
   const fnick=$('label','fld','Ник в игре'),nickIn=$('input'),nhint=$('p','hint'),swWrap=$('div');
   nickIn.type='text';nickIn.maxLength=16;nickIn.value=F.me;nickIn.setAttribute('aria-label','Ник в игре');
-  nickIn.addEventListener('input',()=>{F.me=nickIn.value.trim()||'Steve';CFG.nick=F.me;saveCfg();paintAcc()});
+  nickIn.addEventListener('input',()=>{F.me=nickIn.value.trim()||'Steve';CFG.nick=F.me;saveCfg();paintAcc();SOC.nickChanged()});
   fnick.appendChild(nickIn);accT.append(accN,accS);acc.append(face,accT);
   function paintAcc(){
     face.replaceChildren(faceCanvas(skinFor(F.me,true)));accN.textContent=F.me;
@@ -1494,12 +1798,18 @@ function renderSettings(){
   const app=$('section','fcard');
   app.append($('h3',null,'Лаунчер'),
     toggle('Закрывать лаунчер при запуске игры',CFG.close,v=>{CFG.close=v;saveCfg()}),
+    toggle('Новогодний стиль (снег и сугробы)',CFG.newyear,v=>{CFG.newyear=v;saveCfg();applyHw()}),
     toggle('Хэллоуинский стиль',CFG.halloween,v=>{CFG.halloween=v;saveCfg();applyHw()}),
     toggle('Анимация костра и искр',CFG.anim,v=>{CFG.anim=v;saveCfg();document.body.classList.toggle('calm',!v);emStart()}),
-    $('p','hint','Wayfire · версия 2.0.0'),$('p','hint','Wayfire: неофициальный лаунчер. Не связан с Mojang и Microsoft. Minecraft: товарный знак Mojang Studios.'),txt('Сервер комнат для игры с друзьями','signal','https://адрес-твоего-сервера'),btn('tab sm','Пройти обучение заново',()=>startTour()),
+    $('p','hint','Wayfire · версия 3.0.0'),$('p','hint','Wayfire: неофициальный лаунчер. Не связан с Mojang и Microsoft. Minecraft: товарный знак Mojang Studios.'),txt('Сервер комнат для игры с друзьями','signal','https://адрес-твоего-сервера'),btn('tab sm','Пройти обучение заново',()=>startTour()),
     btn('tab sm red','Сбросить настройки',()=>modal('Сбросить настройки?',[$('p','hint','Настройки, скин и ник вернутся к значениям по умолчанию.')],
-      [['Сбросить','red',()=>{Object.assign(CFG,DEF);try{localStorage.removeItem('cfg')}catch(e){}VOL.m=1;VOL.s=1;F.me='Steve';SK.mine=null;renderSettings();toast('Настройки сброшены')}],['Отмена','']])));
-  const g=$('div','fgrid');g.append(game,snd2,app);
+      [['Сбросить','red',()=>{Object.assign(CFG,DEF);try{localStorage.removeItem('cfg')}catch(e){}VOL.m=1;VOL.s=1;F.me=CFG.nick=genNick();CFG.sid=newSid();saveCfg();SOC.nickChanged();SK.mine=null;renderSettings();toast('Настройки сброшены')}],['Отмена','']])));
+  /* перенос данных на другое устройство */
+  const mv=$('section','fcard wide');
+  mv.append($('h3',null,'Перенос данных'),
+    $('p','hint','Файл .wfpack хранит настройки, сборки, друзей, ник, скин и переписки. Миры и моды в него не входят. Файл содержит твой код входа в друзья, никому его не отправляй.'),
+    (()=>{const r=$('div','row');r.append(btn('tab sm ok','Создать файл',()=>PACK.exportFile().catch(e=>toast(em(e)))),btn('tab sm','Загрузить файл',()=>PACK.pick()));return r})());
+  const g=$('div','fgrid');g.append(game,snd2,app,mv);
   root.append(bar,hero,g);panel.replaceChildren(root);
   paintChips();paintSw();paintAcc();
   const still=!CFG.anim||(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -1624,7 +1934,7 @@ const STAGE={version:'Версия игры',loader:'Загрузчик',client:
 const SPAN={version:[0,5],loader:[0,5],client:[5,10],libraries:[10,35],assets:[35,90],java:[90,97],launch:[97,100]};
 let launching=false,progCb=null;
 if(GAME)GAME.onProgress(p=>{if(progCb)progCb(p)});
-async function realLaunch(){
+async function realLaunch(opts={}){
   if(launching)return;
   const b=BUILDS[selBuild];
   if(!b){toast('Сначала создай сборку');return}
@@ -1640,10 +1950,12 @@ async function realLaunch(){
     fill.style.width=Math.round(sp[0]+(sp[1]-sp[0])*fr)+'%';
   };
   try{
-    await GAME.start({nick:F.me,skin:CFG.skinUrl||(()=>{try{return genSkin(curGen()).toDataURL()}catch(e){return null}})(),build:{id:b.id,name:b.name,version:b.version,type:b.type,loader:b.loader},
+    const r=await GAME.start({nick:F.me,skin:CFG.skinUrl||(()=>{try{return genSkin(curGen()).toDataURL()}catch(e){return null}})(),build:{id:b.id,name:b.name,version:b.version,type:b.type,loader:b.loader},
+      quickPlay:opts.quick||null,
       settings:{ram:CFG.ram,java:CFG.java,javaPath:CFG.javaPath,jvm:CFG.jvm,w:CFG.w,h:CFG.h,full:CFG.full}});
-    info.textContent='Игра запущена. Приятной игры!';fill.style.width='100%';
-    if(CFG.close&&window.wayfire&&window.wayfire.quit)setTimeout(()=>window.wayfire.quit(),1500);
+    info.textContent='Minecraft '+b.version+' запущен. Приятной игры!';fill.style.width='100%';
+    if(opts.quick){setTimeout(()=>{musicOff();if(window.wayfire&&window.wayfire.minimize)window.wayfire.minimize()},1500)}
+    else if(CFG.close&&!F.host&&window.wayfire&&window.wayfire.quit)setTimeout(()=>window.wayfire.quit(),1500);
   }catch(e){info.textContent=em(e);fill.style.background='#d7381f'}
   finally{launching=false;progCb=null;close.hidden=false}
 }
@@ -1753,7 +2065,40 @@ const TRACKS=[
   {n:'Деревня',f:[293.66,329.63,369.99,440,493.88,587.33,659.25],type:'triangle',gap:[1800,4200],dec:2.8,vol:.11,wet:[.38,.4,2200],low:.15,pair:.6},
   {n:'Закат',f:[196,220,246.94,293.66,392,440,493.88,587.33],type:'sine',gap:[2800,5600],dec:4.6,vol:.13,wet:[.55,.52,1700],low:.25,pair:.4}
 ];
-const GEN=TRACKS.map((t,i)=>({n:t.n,g:i})),LIST=[...GEN];
+const GEN=TRACKS.map((t,i)=>({n:t.n,g:i})),LIST=[{n:'Снежная ночь',song:true},...GEN];
+/* «Снежная ночь»: новогодняя песня (своя мелодия, соль мажор, 16 тактов). [нота MIDI, длина в долях], 0 = пауза */
+const SONG={bpm:116,mel:[
+ [67,1],[71,1],[74,1],[71,1],[72,1],[76,2],[74,1],[71,1],[67,1],[69,1],[71,1],[69,3],[0,1],
+ [67,1],[71,1],[74,1],[79,1],[78,1],[76,2],[74,1],[72,1],[74,1],[76,1],[72,1],[71,3],[0,1],
+ [76,1],[76,1],[76,2],[74,1],[74,1],[74,2],[72,1],[74,1],[76,1],[72,1],[71,2],[69,2],
+ [76,1],[79,1],[76,1],[74,1],[72,1],[71,1],[69,2],[67,1],[71,1],[74,1],[71,1],[67,4]],
+ bass:[43,48,43,50, 43,48,50,43, 48,43,48,50, 40,50,43,43]};
+let songNodes=null,songTimer=null;
+function songStop(){
+  clearTimeout(songTimer);
+  if(songNodes){const{g,t}=songNodes;songNodes=null;try{g.gain.setTargetAtTime(0,ac.currentTime,.05);setTimeout(()=>g.disconnect(),600)}catch(e){}}
+}
+function songPlay(){
+  songStop();
+  try{
+    const a=getAc(),b=getBus(),g=a.createGain(),B=60/SONG.bpm,t0=a.currentTime+.15,hz=m=>440*Math.pow(2,(m-69)/12);
+    g.gain.value=VOL.m;g.connect(b);songNodes={g};
+    const tone=(m,t,d,type,v)=>{const o=a.createOscillator(),e=a.createGain();o.type=type;o.frequency.value=hz(m);
+      e.gain.setValueAtTime(0,t);e.gain.linearRampToValueAtTime(v,t+.02);e.gain.exponentialRampToValueAtTime(.001,t+d);
+      o.connect(e).connect(g);o.start(t);o.stop(t+d+.05)};
+    const bell=t=>{const n=a.createBufferSource(),buf=a.createBuffer(1,2205,44100),x=buf.getChannelData(0);
+      for(let i=0;i<x.length;i++)x[i]=(Math.random()*2-1)*Math.pow(1-i/x.length,3);
+      n.buffer=buf;const f=a.createBiquadFilter(),e=a.createGain();f.type='highpass';f.frequency.value=6000;e.gain.value=.05;n.connect(f).connect(e).connect(g);n.start(t)};
+    let t=t0;
+    SONG.mel.forEach(([m,d])=>{if(m){tone(m,t,d*B*1.6,'triangle',.13);tone(m+12,t,d*B*.8,'sine',.03)}t+=d*B});
+    const bars=SONG.bass.length;
+    SONG.bass.forEach((m,i)=>{const t1=t0+i*4*B;
+      tone(m,t1,1.8*B,'sine',.14);tone(m+7,t1+2*B,1.8*B,'sine',.1);
+      [0,1,2,3].forEach(k=>bell(t1+k*B+B/2));
+      [m===40?3:4,7].forEach(k=>tone(m+12+k,t1+B,2.6*B,'sine',.025))}); // мягкий аккорд
+    songTimer=setTimeout(()=>playTrack(cur+1),bars*4*B*1000+1500);
+  }catch(e){console.error(e)}
+}
 function getBus(){
   if(bus)return bus;
   const a=getAc(),inp=a.createGain(),d=a.createDelay(1),fb=a.createGain(),lp=a.createBiquadFilter(),w=TRACKS[tr].wet;
@@ -1785,15 +2130,17 @@ function genLoop(){
   },T.gap[0]+Math.random()*(T.gap[1]-T.gap[0]));
 }
 function playTrack(i){
-  clearTimeout(genTimer);if(mAudio){mAudio.pause();mAudio=null}
+  clearTimeout(genTimer);songStop();if(mAudio){mAudio.pause();mAudio=null}
   cur=((i%LIST.length)+LIST.length)%LIST.length;
   const T=LIST[cur];paintTrack();
   if(!musicOn)return;
+  if(T.song){songPlay();return}
   if(T.url){mAudio=new Audio(T.url);mAudio.volume=.4*VOL.m;mAudio.addEventListener('ended',()=>playTrack(cur+1));mAudio.play().catch(()=>{})}
   else{tr=T.g;cnt=0;applyWet();note();genLoop()}
 }
 function musicStart(){if(musicOn)playTrack(cur)}
-function musicStop(){clearTimeout(genTimer);if(mAudio)mAudio.pause()}
+function musicStop(){clearTimeout(genTimer);songStop();if(mAudio)mAudio.pause()}
+function musicOff(){musicOn=false;musicStop();paintMus()} // не пишем в localStorage: при следующем запуске музыка вернётся
 
 /* ---- кнопки звука и музыки ---- */
 const snd=document.getElementById('snd');
@@ -1824,7 +2171,7 @@ file.addEventListener('change',()=>{
   const fs=[...file.files];if(!fs.length)return;
   const first=LIST.length;
   fs.forEach(f=>LIST.push({n:f.name.replace(/\.[^.]+$/,''),url:URL.createObjectURL(f)}));
-  ol.textContent='Свои треки: '+(LIST.length-GEN.length);
+  ol.textContent='Свои треки: '+(LIST.length-GEN.length-1);
   playTrack(first);
 });
 [snd,mus,own,nxt].forEach(b=>b.addEventListener('mouseenter',sHover));

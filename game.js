@@ -82,7 +82,7 @@ function findJava(required, component, custom, extra) {
 function createGame(o) {
   const root = o.root;
   const f = o.fetch || globalThis.fetch;
-  const ua = o.userAgent || 'Wayfire/2.0.0';
+  const ua = o.userAgent || 'Wayfire/3.0.0';
   const MANIFEST = o.manifestUrl || 'https://piston-meta.mojang.com/mc/game/version_manifest_v2.json';
   const RES = o.resourcesUrl || 'https://resources.download.minecraft.net/';
   const osName = o.osName || (process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'osx' : 'linux');
@@ -276,17 +276,25 @@ function createGame(o) {
     const vars = {
       auth_player_name: auth.name, version_name: v.id, game_directory: gameDir, assets_root: p('assets'),
       assets_index_name: v.assetIndex ? v.assetIndex.id : v.assets, auth_uuid: auth.uuid, auth_access_token: auth.token,
-      clientid: '', auth_xuid: '', user_type: auth.userType || 'msa', version_type: v.type || 'release', launcher_name: 'Wayfire', launcher_version: '2.0.0',
+      clientid: '', auth_xuid: '', user_type: auth.userType || 'msa', version_type: v.type || 'release', launcher_name: 'Wayfire', launcher_version: '3.0.0',
       natives_directory: ndir, classpath, classpath_separator: sep, library_directory: p('libraries'),
       resolution_width: String(w), resolution_height: String(h), user_properties: '{}',
       auth_session: 'token:' + auth.token + ':' + auth.uuid, game_assets: p('assets', 'virtual', 'legacy')
     };
-    const features = { has_custom_resolution: !!(w && h) };
+    const qp = st.quickPlay; // { host, port }: сразу зайти на сервер (так друг попадает в мир без поиска в списке)
+    if (qp) vars.quickPlayMultiplayer = qp.host + ':' + qp.port;
+    const features = { has_custom_resolution: !!(w && h), is_quick_play_multiplayer: !!qp };
     const jvm = expand(v.arguments && v.arguments.jvm, vars, features);
     if (!jvm.includes('-cp')) jvm.push('-cp', classpath);
     if (!jvm.some(a => a.startsWith('-Djava.library.path'))) jvm.push('-Djava.library.path=' + ndir);
     if (logArg) jvm.push(logArg);
+    if (st.authStub) { // проверка входа игроков идёт в локальную заглушку (см. authstub.js)
+      const b = 'http://127.0.0.1:' + st.authStub;
+      jvm.push('-Dminecraft.api.env=custom', '-Dminecraft.api.auth.host=' + b + '/auth', '-Dminecraft.api.account.host=' + b + '/account',
+        '-Dminecraft.api.session.host=' + b + '/session', '-Dminecraft.api.services.host=' + b + '/services');
+    }
     const game = expand(v.arguments && v.arguments.game, vars, features);
+    if (qp && !game.includes('--quickPlayMultiplayer')) game.push('--server', qp.host, '--port', String(qp.port)); // версии до 1.20
     if (st.full) game.push('--fullscreen');
     const ram = Math.max(1, Math.min(32, parseInt(st.ram, 10) || 4));
     return { java, args: ['-Xmx' + ram + 'G', '-Xms512M', ...splitArgs(st.jvm), ...jvm, v.mainClass, ...game] };
@@ -418,7 +426,123 @@ function createGame(o) {
     return { ok: true, pid: r.pid, version: inst.v.id };
   }
 
-  return { install, command, launch, start, resolve, libraries, ruleOk, findJava, ensureJava };
+  /* ---- Свой сервер для игры с друзьями: ваниль, online-mode=false, только 127.0.0.1 (друзья заходят через P2P-туннель) ---- */
+  let srv = null;
+  const freePort = () => new Promise((res, rej) => {
+    const s = require('net').createServer();
+    s.once('error', rej);
+    s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => res(port)); });
+  });
+  /** Останавливает сервер (мир сохраняется) и ждёт, пока прогресс вернётся в сохранение хозяина. */
+  function serverStop() {
+    const s = srv; srv = null;
+    if (!s) return Promise.resolve();
+    if (s.exitCode === null) {
+      try { s.stdin.write('stop\n'); } catch (e) { /* уже закрыт */ }
+      setTimeout(() => { try { s.kill(); } catch (e) { /* уже закрыт */ } }, 25000).unref();
+    }
+    return s.done || Promise.resolve();
+  }
+  /** Копия мира хозяина: сервер играет в ней, при выходе прогресс возвращается, старая версия остаётся как «.wayfire-backup». */
+  function syncBack(from, to) {
+    if (!fs.existsSync(path.join(from, 'level.dat'))) return;
+    const bak = to + '.wayfire-backup';
+    fs.rmSync(bak, { recursive: true, force: true });
+    if (fs.existsSync(to)) fs.renameSync(to, bak);
+    try { fs.cpSync(from, to, { recursive: true }); }
+    catch (e) { fs.rmSync(to, { recursive: true, force: true }); if (fs.existsSync(bak)) fs.renameSync(bak, to); throw e; }
+  }
+  /** Forge/NeoForge: ставим серверную часть официальным установщиком и ищем файл аргументов запуска. */
+  async function forgeServerCmd({ kind, mc, want, st, dir, onProgress }) {
+    const vers = await loaderVersions(f, kind, mc);
+    if (!vers.length) throw new Error('Для Minecraft ' + mc + ' нет ' + kind + '.');
+    const ver = want && vers.includes(want) ? want : vers[0];
+    const full = kind === 'Forge' ? mc + '-' + ver : ver;
+    const url = kind === 'Forge'
+      ? 'https://maven.minecraftforge.net/net/minecraftforge/forge/' + full + '/forge-' + full + '-installer.jar'
+      : 'https://maven.neoforged.net/releases/net/neoforged/neoforge/' + full + '/neoforge-' + full + '-installer.jar';
+    const jar = p('installers', kind + '-' + full + '.jar');
+    if (!fs.existsSync(jar)) await download(url, jar);
+    const base = await resolve(mc);
+    const java = await obtainJava(base.javaVersion || { majorVersion: 8 }, st, onProgress);
+    const mark = path.join(dir, '.wayfire-' + kind + '-' + full);
+    const argsFile = () => {
+      const root2 = path.join(dir, 'libraries', ...(kind === 'Forge' ? ['net', 'minecraftforge', 'forge'] : ['net', 'neoforged', 'neoforge']));
+      if (!fs.existsSync(root2)) return null;
+      const name = osName === 'windows' ? 'win_args.txt' : 'unix_args.txt';
+      for (const d of fs.readdirSync(root2)) { const fp = path.join(root2, d, name); if (fs.existsSync(fp)) return fp; }
+      return null;
+    };
+    if (!fs.existsSync(mark) || !argsFile()) {
+      if (onProgress) onProgress({ stage: 'loader', done: 0, total: 1 });
+      const r = spawnSync(java, ['-jar', jar, '--installServer', dir], { cwd: dir, encoding: 'utf8', timeout: 20 * 60 * 1000, maxBuffer: 64 * 1024 * 1024 });
+      if (!argsFile()) throw new Error('Не удалось поставить сервер ' + kind + '.\n' + ((r.stdout || '') + (r.stderr || '')).split('\n').slice(-6).join('\n'));
+      fs.writeFileSync(mark, '1');
+    }
+    // моды сборки нужны и серверу (запускать Forge без них игроку незачем)
+    const mods = path.join(path.dirname(dir), 'mods');
+    if (fs.existsSync(mods)) {
+      fs.mkdirSync(path.join(dir, 'mods'), { recursive: true });
+      for (const n of fs.readdirSync(mods)) if (/\.jar$/i.test(n) && !fs.existsSync(path.join(dir, 'mods', n))) fs.copyFileSync(path.join(mods, n), path.join(dir, 'mods', n));
+    }
+    return { java, jarArgs: ['@' + path.relative(dir, argsFile())] };
+  }
+
+  async function serverStart({ build, gameDir, settings, onProgress }) {
+    await serverStop();
+    const st = settings || {};
+    const dir = path.join(gameDir, 'wayfire-server');
+    let level = 'shared', saved = '';
+    if (build.world) { // играем в уже готовый мир сборки
+      saved = path.join(gameDir, 'saves', build.world);
+      if (!fs.existsSync(path.join(saved, 'level.dat'))) throw new Error('Мир «' + build.world + '» не найден в сохранениях сборки.');
+      level = 'play';
+      fs.rmSync(path.join(dir, level), { recursive: true, force: true });
+      fs.cpSync(saved, path.join(dir, level), { recursive: true });
+    }
+    fs.mkdirSync(dir, { recursive: true });
+    let java, jarArgs;
+    if (build.type === 'Forge' || build.type === 'NeoForge') {
+      ({ java, jarArgs } = await forgeServerCmd({ kind: build.type, mc: build.version, want: build.loader, st, dir, onProgress }));
+    } else { // ваниль; Fabric и Quilt клиенты спокойно заходят и на ванильный сервер
+      const v = await resolve(build.version);
+      const dl = v.downloads && v.downloads.server;
+      if (!dl) throw new Error('У Mojang нет серверного файла для версии ' + build.version + '.');
+      const jar = p('servers', v.jarId, 'server.jar');
+      if (!fs.existsSync(jar)) await download(dl.url, jar, dl.sha1, dl.size);
+      java = await obtainJava(v.javaVersion || { majorVersion: 8 }, st, onProgress);
+      jarArgs = ['-jar', jar];
+    }
+    const port = await freePort();
+    fs.writeFileSync(path.join(dir, 'eula.txt'), 'eula=true\n');
+    fs.writeFileSync(path.join(dir, 'server.properties'), [
+      'level-name=' + level, 'online-mode=false', 'enforce-secure-profile=false', 'server-ip=127.0.0.1', 'server-port=' + port,
+      'motd=Wayfire', 'spawn-protection=0', 'white-list=false', 'enforce-whitelist=false', 'use-allowlist=false', 'enforce-allowlist=false', 'enable-query=false', 'enable-rcon=false', ''].join('\n'));
+    const ram = Math.max(1, Math.min(8, parseInt(st.ram, 10) || 2));
+    const s = spawn(java, ['-Xmx' + ram + 'G', ...jarArgs, 'nogui'], { cwd: dir, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    srv = s;
+    s.done = new Promise(res => s.once('exit', () => { try { if (saved) syncBack(path.join(dir, level), saved); } catch (e) { fs.writeFileSync(path.join(dir, 'wayfire-sync-error.txt'), String(e && e.stack || e)); } res(); }));
+    const logFile = fs.createWriteStream(path.join(dir, 'wayfire-server.log'));
+    s.stdout.pipe(logFile, { end: false }); s.stderr.pipe(logFile, { end: false });
+    await new Promise((res, rej) => {
+      let log = '';
+      const t = setTimeout(() => { serverStop(); rej(new Error('Сервер долго не запускается.\n' + log.split('\n').slice(-5).join('\n'))); }, 5 * 60 * 1000);
+      const on = d => { log += d; if (log.length > 20000) log = log.slice(-10000); if (/Done \(/.test(log)) { clearTimeout(t); res(); } };
+      s.stdout.on('data', on); s.stderr.on('data', on);
+      s.on('error', e => { clearTimeout(t); rej(e); });
+      s.on('exit', () => { clearTimeout(t); if (srv === s) srv = null; rej(new Error('Сервер закрылся при запуске.\n' + log.split('\n').slice(-6).join('\n'))); });
+    });
+    // «Done» напечатан, но убеждаемся, что порт правда слушает (иначе игра получит «Connection refused»)
+    const alive = () => new Promise(r => { const c = require('net').connect(port, '127.0.0.1'); c.once('connect', () => { c.destroy(); r(true); }); c.once('error', () => r(false)); });
+    for (let i = 0; i < 20 && !(await alive()); i++) {
+      if (srv !== s) throw new Error('Сервер закрылся сразу после запуска. Смотри файл wayfire-server.log в папке wayfire-server.');
+      await wait(500);
+      if (i === 19) throw new Error('Сервер запущен, но не слушает порт ' + port + '. Смотри wayfire-server.log.');
+    }
+    return { port };
+  }
+
+  return { install, command, launch, start, resolve, libraries, ruleOk, findJava, ensureJava, serverStart, serverStop, serverRunning: () => !!srv };
 }
 
 module.exports = { createGame, unzip, findJava, javaMajor };
